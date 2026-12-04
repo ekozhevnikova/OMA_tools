@@ -15,6 +15,28 @@ class Constants:
             dict_data: словарь с данными (опционально)
         """
         self.dict_data = dict_data
+    
+
+    @property
+    def company_name_list(self):
+        """
+            Список Каналов. Каждое значение из данного списка соответствует значению из спика basedemo_filter_list (список с БЦА)
+        """
+        companies = [
+            #Первый,Россия 1, НТВ, РЕН ТВ, Пятый канал, Домашний, ТВ-3, Россия 24, ТВ Центр, Звезда, Локальное ТВ
+            'tvNetId IN (1, 2, 4, 60, 259, 257, 206, 260, 12, 258, 300)',
+            'tvNetId IN (1)',       # Первый
+            'tvNetId IN (11)',      # СТС
+            'tvNetId IN (83, 204, 300)', # ТНТ, Пятница
+            'tvNetId IN (83, 204)', # ТНТ, Пятница
+            'tvNetId IN (255)',     # ЧЕ
+            'tvNetId IN (206)',     # ТВ-3
+            'tvNetId IN (40)',      # Карусель
+            'tvNetId IN (11)',      # СТС
+            'tvNetId IN (205)',     # Ю
+            'tvNetId IN (257)'      # Домашний
+        ]
+        return companies
         
         
     @property

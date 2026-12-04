@@ -17,6 +17,7 @@ import time
 import openpyxl
 import copy
 from IPython.display import JSON
+from pathlib import Path
 from mediascope_api.core import net as mscore
 from mediascope_api.mediavortex import tasks as cwt
 from mediascope_api.mediavortex import catalogs as cwc
@@ -62,6 +63,7 @@ class WrapperNoPrints:
         sys.stdout = None
     def __exit__(self, exc_type, exc_val, exc_tb):
         sys.stdout = self._original_stdout
+
 
 
 class DataConfig:
@@ -140,11 +142,11 @@ class Builder:
     
 
     def build_timeband_params(
-        self, date_filter, company_filter, basedemo_filter,
-        time_filter, statistics, slices, sortings, options,
-        location_filter, weekday_filter, daytype_filter, 
-        targetdemo_filter, add_city_to_basedemo_from_region = True, 
-        add_city_to_targetdemo_from_region = True
+            self, date_filter, company_filter, basedemo_filter,
+            time_filter, statistics, slices, sortings, options,
+            location_filter, weekday_filter, daytype_filter, 
+            targetdemo_filter, add_city_to_basedemo_from_region = True, 
+            add_city_to_targetdemo_from_region = True
         ):
         """
             Метод дял генерации ОДНОЙ задачи в формате JSON.
@@ -184,6 +186,167 @@ class Builder:
                             add_city_to_targetdemo_from_region = add_city_to_targetdemo_from_region
         )
         return task_json
+    
+
+    def build_crosstab_params(
+            self, date_filter, weekday_filter, daytype_filter,
+            company_filter, location_filter, basedemo_filter,
+            targetdemo_filter, program_filter, break_filter,
+            ad_filter, slices, statistics, sortings, options,
+            add_city_to_basedemo_from_region = True, 
+            add_city_to_targetdemo_from_region = True
+        ):
+        """
+            Метод дял генерации ОДНОЙ задачи в формате JSON.
+        """
+        # ПОЛНОЕ КОПИРОВАНИЕ ВСЕХ ПАРАМЕТРОВ
+        safe_params = {
+            'date_filter': copy.deepcopy(date_filter) if date_filter is not None else None,
+            'weekday_filter': copy.deepcopy(weekday_filter) if weekday_filter is not None else None,
+            'daytype_filter': copy.deepcopy(daytype_filter) if daytype_filter is not None else None,
+            'company_filter': copy.deepcopy(company_filter) if company_filter is not None else None,
+            'location_filter': copy.deepcopy(location_filter) if location_filter is not None else None,
+            'basedemo_filter': copy.deepcopy(basedemo_filter) if basedemo_filter is not None else None,
+            'targetdemo_filter': copy.deepcopy(targetdemo_filter) if targetdemo_filter is not None else None,
+            'program_filter': copy.deepcopy(program_filter) if program_filter is not None else None,
+            'break_filter': copy.deepcopy(break_filter) if break_filter is not None else None,
+            'ad_filter': copy.deepcopy(ad_filter) if ad_filter is not None else None,
+            'slices': copy.deepcopy(slices) if slices is not None else None,
+            'statistics': copy.deepcopy(statistics) if statistics is not None else None,
+            'sortings': copy.deepcopy(sortings) if sortings is not None else None,
+            'options': copy.deepcopy(options) if options is not None else None,
+        }
+
+
+        # Формируем задание для API TV Index в формате JSON
+        task_json = mtask.build_crosstab_task(
+                            date_filter = safe_params['date_filter'], 
+                            weekday_filter = safe_params['weekday_filter'], 
+                            daytype_filter = safe_params['daytype_filter'], 
+                            company_filter = safe_params['company_filter'], 
+                            location_filter = safe_params['location_filter'], 
+                            basedemo_filter = safe_params['basedemo_filter'], 
+                            targetdemo_filter = safe_params['targetdemo_filter'],
+                            program_filter = safe_params['program_filter'],
+                            break_filter = safe_params['break_filter'],
+                            ad_filter = safe_params['ad_filter'],
+                            slices = safe_params['slices'], 
+                            statistics = safe_params['statistics'], 
+                            sortings = safe_params['sortings'], 
+                            options = safe_params['options'],
+                            add_city_to_basedemo_from_region = add_city_to_basedemo_from_region,
+                            add_city_to_targetdemo_from_region = add_city_to_targetdemo_from_region
+        )
+        return task_json
+    
+
+    def generate_crosstab_json_tasks(
+            self, 
+            date_filter: list, 
+            bca_list: list, 
+            company_dict: dict, 
+            regions_dict: dict, 
+            basedemo_dict: dict,
+            statistics: list, 
+            slices: list, 
+            sortings: list,
+            break_filter,
+            options: dict,
+            ad_filter: str | None = None,
+            program_filter: str | None = None,
+            location_filter = DataConfig.LOCATION_FILTER, 
+            weekday_filter = DataConfig.WEEKDAY_FILTER, 
+            daytype_filter = DataConfig.DAYTYPE_FILTER, 
+            targetdemo_filter = DataConfig.TARGETDEMO_FILTER, 
+            add_city_to_basedemo_from_region = True, 
+            add_city_to_targetdemo_from_region = True
+        ):
+        """
+            Метод для генерации задач для отчета CrossTab в формате JSON для ВСЕХ регионов и каналов ДЛЯ ЗАДАННОЙ СТАТИСТИКИ.
+
+            Параметры:
+            ----------
+                date_filter: list
+                    Временной период для выгрузки данных, заданный в виде списка ('Начало', 'Конец') в формате 'YYYY-MM-DD'.
+                bca_list: list
+                    Список из выгружаемых ЦА.
+                company_dict: dict
+                    Словарь из телекомпаний, где ключ - название ЦА, значение - выгружаемые телекомпании для данной ЦА в формате str.
+                regions_dict: dict
+                    Словарь из регионов, где ключ - название ЦА, значение - список из номеров выгружаемых регионов.
+                basedemo_dict: dict
+                    Словарь из целых аудиторий, где ключ - название ЦА, значение - название ЦА в формате mediasope_api "age >= 18".
+                statistics: list
+                    Список строк из выгружаемых статистик.
+                slices: list
+                    Список строк из срезов.
+                sortings: list
+                    Список строк с условиями сортировки по срезам.
+                break_filter: str
+                    Фильтр блоков, Блок распространения
+                ad_filter: str
+                    Фильтр роликов
+                program_filter: str
+                    Фильтр программ
+                options: dict
+                    Словарь, в котором указана БД, из которой будем делать выгрузку.
+                location_filter: str
+                    Место просмотра.
+                weekday_filter: str
+                    Дни недели.
+                daytype_filter: str
+                    Тип дня.
+                targetdemo_filter: str
+                    Доп фильтр ЦА, нужен только в случае расчета отношения между ЦА, например, при расчете Affinity Index.
+                add_city_to_basedemo_from_region: bool
+                    Вспомогательный параметр. Если True - выгрузка из региональной базы, в противном случае нет. По умолчанию False.
+                add_city_to_targetdemo_from_region: bool
+                    Вспомогательный параметр. Если True - выгрузка из региональной базы, в противном случае нет. По умолчанию False.
+
+
+            Returns:
+            ----------
+                json_tasks_full: dict
+                    Словарь с сформированными задачами в формате JSON для последующей отправки на сервер.
+        """
+        import time
+
+        start = time.perf_counter()
+
+        print(Color.BOLD + Color.BLUE + '=== 🕑 ФОРМИРУЮ ЗАДАЧИ В ФОРМАТЕ JSON ДЛЯ ОТПРАВКИ НА СЕРВЕР ===' + Color.END)
+        print('Пожалуйста, подождите, этот процесс обычно занимает около  5 секунд.')
+
+        json_tasks_full = {}
+        for bca in bca_list:
+            # ШАГ 1. Отбор телекомпаний для конкретной ЦА
+            companies = company_dict[bca]
+
+            # ШАГ 2. Составление входного параметра "company_filter" на основании телекомпаний и регионов для данной ЦА
+            company_filter = companies + f" AND regionId IN ({', '.join(map(str, regions_dict[bca]))})"
+
+            # ШАГ 3. Составление входного параметра "basedemo_filter" на основании данной ЦА
+            basedemo_filter = basedemo_dict[bca]
+
+            # ШАГ 4. Формируем задание для API TV Index в формате JSON
+            task_json = self.build_crosstab_params(
+                            date_filter = date_filter, weekday_filter = weekday_filter, 
+                            daytype_filter = daytype_filter, company_filter = company_filter, 
+                            location_filter = location_filter, basedemo_filter = basedemo_filter, 
+                            targetdemo_filter = targetdemo_filter, program_filter = program_filter,
+                            break_filter = break_filter, ad_filter = ad_filter, slices = slices, 
+                            statistics = statistics, sortings = sortings, options = options,
+                            add_city_to_basedemo_from_region = add_city_to_basedemo_from_region, 
+                            add_city_to_targetdemo_from_region = add_city_to_targetdemo_from_region
+            )
+            
+            json_tasks_full[bca] = task_json
+        
+        end = time.perf_counter()
+
+        print(Color.BOLD + Color.GREEN + '⭐ СФОРМИРОВАЛ ЗАДАЧИ CROSSTAB!' + Color.END)
+        print(f'Время формирования задач по факту вышло: {((end - start)):0.2f} сек.' + '\n')
+        
+        return json_tasks_full
 
 
     def generate_json_tasks(
@@ -205,7 +368,7 @@ class Builder:
         add_city_to_basedemo_from_region = True, 
         add_city_to_targetdemo_from_region = True):
         """
-            Метод для генерации задач в формате JSON для ВСЕХ регионов и каналов ДЛЯ ЗАДАННОЙ СТАТИСТИКИ.
+            Метод для генерации TimeBand задач в формате JSON для ВСЕХ регионов и каналов ДЛЯ ЗАДАННОЙ СТАТИСТИКИ.
 
             Параметры:
             ----------
@@ -274,15 +437,7 @@ class Builder:
                 add_city_to_basedemo_from_region = add_city_to_basedemo_from_region, 
                 add_city_to_targetdemo_from_region = add_city_to_targetdemo_from_region
             )
-            #task_json = mtask.build_timeband_task(
-            #    date_filter = date_filter, weekday_filter = weekday_filter, 
-            #    daytype_filter = daytype_filter, company_filter = company_filter, 
-            #    time_filter = time_filter, basedemo_filter = basedemo_filter, 
-            #    targetdemo_filter = targetdemo_filter,location_filter = location_filter, 
-            #    slices = slices, statistics = statistics, sortings = sortings, options = options,
-            #    add_city_to_basedemo_from_region = True, add_city_to_targetdemo_from_region = True
-            #)
-
+            
             json_tasks_full[bca] = task_json
         
         end = time.perf_counter()
@@ -300,7 +455,7 @@ class Builder:
             Параметры:
             ----------
                 task_json: dict
-                    Словарь со сгенерированной задачей в формате JSON.
+                    Словарь со сгенерированной задачей в формате JSON для расчета задачи TimeBand.
             
             Returns:
             ----------
@@ -314,6 +469,30 @@ class Builder:
         # Получаем результат
         df = mtask.result2table(mtask.get_result(task_timeband))
         return df
+    
+
+    def execute_crosstab_task(self, task_json: dict) -> pd.DataFrame:
+        """
+            Метод для выгрузки данных для какого-то ОДНОГО CrossTab - задания в формате JSON.
+
+            Параметры:
+            ----------
+                task_json: dict
+                    Словарь со сгенерированной задачей в формате JSON для расчета задачи CrossTab.
+            
+            Returns:
+            ----------
+                df: pd.DataFrame
+                    Таблица с выгруженными данными
+        """
+        # ШАГ 1. Отправляем задание на расчет и ждем выполнения
+        # Ожидание выполнения задачи
+        task_timeband = mtask.wait_task(mtask.send_crosstab_task(task_json))
+    
+        # Получаем результат
+        df = mtask.result2table(mtask.get_result(task_timeband))
+        return df
+    
     
 
     def update_table(self, historical_data: pd.DataFrame, new_data: pd.DataFrame, column_date_name: str):
@@ -367,138 +546,6 @@ class Builder:
         sorted_by_dates = new.sort_values(column_date_name).reset_index(drop = True)
 
         return sorted_by_dates
-    
-
-    #def make_style_of_table(
-    #    self,
-    #    writer: pd.ExcelWriter,
-    #    df: pd.DataFrame,
-    #    sheet_name: str,
-    #    column_configs: list,
-    #    date_columns: list | None = None,
-    #    use_filters: bool = True,
-    #    freeze_panes: bool = True,
-    #    ):
-    #    """
-    #        Метод для записи одного DataFrame на лист с форматированием.
-#
-    #        Параметры:
-    #        ----------
-    #            writer: pd.ExcelWriter
-    #                уже открытый pd.ExcelWriter(engine = 'xlsxwriter').
-    #            df: pd.DataFrame
-    #                Датафрейм, который будем записывать в файл.
-    #            sheet_name: str
-    #                Название листа в Excel, на который будут записываться данные.
-    #            column_configs: list
-    #                column_configs: [{'header': 'Дата', 'width': 13.0, 'format': 'date'}, ...]
-    #                Условия форматирования таблицы
-    #    """
-    #    if date_columns is None:
-    #        date_columns = ['date', 'Дата']
-#
-    #    workbook = writer.book
-    #    worksheet = workbook.add_worksheet(sheet_name)
-    #    writer.sheets[sheet_name] = worksheet
-#
-    #    # --- Форматы ---
-    #    header_format = workbook.add_format({
-    #        'bold': True, 'text_wrap': True,
-    #        'align': 'center', 'valign': 'vcenter',
-    #        'bg_color': '#D9E1F2'
-    #    })
-    #    table_fmt = workbook.add_format({
-    #        'align': 'center', 'valign': 'vcenter',
-    #        'num_format': '0.00000'
-    #    })
-    #    date_fmt = workbook.add_format({
-    #        'num_format': 'yyyy-mm-dd',
-    #        'align': 'center', 'valign': 'vcenter'
-    #    })
-#
-    #    # --- Заголовки ---
-    #    headers = [cfg['header'] for cfg in column_configs]
-    #    for col_num, header in enumerate(headers):
-    #        worksheet.write(0, col_num, header, header_format)
-#
-    #    # --- Данные ---
-    #    # Определяем, какие колонки — даты (по имени колонки в df)
-    #    date_col_idx = {
-    #        i for i, c in enumerate(df.columns)
-    #        if c in date_columns or pd.api.types.is_datetime64_any_dtype(df[c])
-    #    }
-#
-    #    for row_idx in range(len(df)):
-    #        for col_idx in range(len(df.columns)):
-    #            value = df.iat[row_idx, col_idx]
-    #            fmt = date_fmt if col_idx in date_col_idx else table_fmt
-    #            # datetime пишем как есть — xlsxwriter + num_format превратит в дату
-    #            worksheet.write(row_idx + 1, col_idx, value, fmt)
-#
-    #    # --- Ширина колонок ---
-    #    for col_idx, cfg in enumerate(column_configs):
-    #        worksheet.set_column(col_idx, col_idx, cfg.get('width', 12.0))
-#
-    #    # --- Автофильтр ---
-    #    if use_filters and len(df) > 0:
-    #        last_row = len(df)            # +1 из-за заголовка → последняя строка данных
-    #        last_col = len(headers) - 1
-    #        worksheet.autofilter(
-    #            0, 0, last_row, last_col
-    #        )
-#
-    #    # --- Закрепление шапки и первого столбца ---
-    #    if freeze_panes:
-    #        worksheet.freeze_panes(1, 1)
-    #
-#
-    #def save_tables_to_excel(
-    #        self, 
-    #        tables: dict[str, pd.DataFrame], 
-    #        filepath: str, 
-    #        column_date_name: str
-    #    ):
-    #    """
-    #        Метод для сохранения словаря датафреймов в выходной файл с форматированием.
-#
-    #        Параметры:
-    #        ----------
-    #            tables: dict[str, pd.DataFrame]
-    #                Словарь датафреймов. Каждый df: колонка с датой + колонки-каналы.
-    #            filepath: str
-    #                Путь к файлу, в который будут сохраняться данные.
-    #            column_date_name: str
-    #                Название колонки с датой.
-    #    """
-    #    try:
-    #        with pd.ExcelWriter(filepath, engine='xlsxwriter') as writer:
-    #            for sheet_name, df in tables.items():
-    #                # 1) Конфиг колонок строим из df
-    #                column_configs = []
-    #                for col in df.columns:
-    #                    if col == column_date_name or pd.api.types.is_datetime64_any_dtype(df[col]):
-    #                        column_configs.append({
-    #                            'header': col, 'width': 13.0, 'format': 'date',
-    #                        })
-    #                    else:
-    #                        column_configs.append({
-    #                            'header': col, 'width': 20.0, 'format': 'general',
-    #                        })
-#
-    #                # 3) Пишем
-    #                self.make_style_of_table(
-    #                    writer = writer,
-    #                    df = df,
-    #                    sheet_name = sheet_name,
-    #                    column_configs = column_configs,
-    #                    date_columns = [column_date_name]
-    #                )
-    #    except Exception as e:
-    #        print(f"❌ Не удалось сохранить файл {filepath}: {e}")
-    #        raise                      
-    #    else:
-    #        print(f"✅ Файл сохранён: {filepath} (листов: {len(tables)})")
-
 
 
     def make_style_of_table(
@@ -651,8 +698,18 @@ class Builder:
                     Название колонки с датой. Если None — автоопределение
                     по dtype (datetime64). Полезно для таблиц без даты.
         """
+        if not tables:
+            raise ValueError("Переданный словарь датафреймов пустой — нечего сохранять в Excel")
+
+        out_path = Path(filepath)
+        out_path.parent.mkdir(parents = True, exist_ok = True)
+
+        if not out_path.exists():
+            print(f"ℹ️  Файл {out_path}" + Color.BOLD + Color.MAROON + " не найден — будет создан." + Color.END)
+
+
         try:
-            with pd.ExcelWriter(filepath, engine='xlsxwriter') as writer:
+            with pd.ExcelWriter(out_path, engine = 'xlsxwriter') as writer:
                 for sheet_name, df in tables.items():
                     column_configs = []
                     for col in df.columns:
@@ -689,7 +746,7 @@ class Builder:
             print(f"❌ Не удалось сохранить файл {filepath}: {e}")
             raise
         else:
-            print(f"✅ Файл сохранён: {filepath} (листов: {len(tables)})")
+            print('\n' + f"✅ Файл сохранён: {filepath} (листов: {len(tables)})")
             
 
 
@@ -708,7 +765,9 @@ class ExportService:
             slices = [
                 'tvCompanyName',     # телекомпания
                 'regionName'         # регион
-            ]) -> pd.DataFrame:
+            ],
+            executor = None,
+        ) -> pd.DataFrame:
         """
             Метод для выгрузки данных по дням для ОДНОЙ ЦА.
 
@@ -720,18 +779,22 @@ class ExportService:
                     Список строк из выгружаемых статистик
                 slices: list of str
                     Список строк из срезов
+                executor:
+                    Функция, выполняющая расчёт по task_json и возвращающая DataFrame.
+                    По умолчанию — Builder().execute_timeband_task.
             
             Returns:
             ----------
                 df: pd.DataFrame
                     Таблица с выгруженными данными с определенными срезами.
         """
-        df = Builder().execute_timeband_task(task_json)    
+        if executor is None:
+            executor = Builder().execute_timeband_task
+        
+        df = executor(task_json)
 
         # Приводим порядок столбцов в соответствие с условиями расчета
         df = df[slices + statistics]
-        #order = ['tvCompanyName', 'regionName']
-        #df = df[slices + statistics]
         # Удаляем строки с подстрокой "ДОП" в выгруженном датафрейме
         mask = df.apply(lambda row: row.astype(str).str.contains(r'/ ДОП', regex = True).any(), axis = 1)
         df = df[~mask]
@@ -747,7 +810,9 @@ class ExportService:
                 'regionName',     # регион
                 'tvCompanyName',  # телекомпания
                 'researchDate'    # дата
-            ]) -> pd.DataFrame:
+            ],
+            executor = None,
+            ) -> pd.DataFrame:
         """
             Метод для выгрузки данных по дням для ОДНОЙ ЦА.
 
@@ -765,7 +830,10 @@ class ExportService:
                 df: pd.DataFrame
                     Таблица с выгруженными данными с определенными срезами.
         """
-        df = Builder().execute_timeband_task(task_json)    
+        if executor is None:
+            executor = Builder().execute_timeband_task
+        
+        df = executor(task_json)
 
         # Приводим порядок столбцов в соответствие с условиями расчета
         df = df[slices + statistics]
@@ -908,10 +976,11 @@ class ExportService:
             tasks_json_full: dict,
             columns_order_path: str,
             historical_filepath: str,
-            filepath_last_n_days: str,
+            filepath_last_n_days: str | None,
             last_n_days: int = 28,
             date_column: str = 'Date',
-            save_to_output_file: bool = True
+            save_to_output_file: bool = True,
+            save_last_days: bool = True
         ):
         """
             Метод для расчёта ВСЕХ задач для ВСЕХ ЦА.
@@ -924,7 +993,7 @@ class ExportService:
                     Путь к файлу с порядком колонок.
                 historical_filepath: str
                     Путь к файлу с историческими данными.
-                filepath_last_n_days: str
+                filepath_last_n_days: str | None
                     Путь к файлу с данными по последним N дням.
                 last_n_days: int
                     Количество сохраняемых дней в выходной файл. По умолчанию равен 28.
@@ -932,6 +1001,9 @@ class ExportService:
                     Название колонки с Датой. По умолчанию "Date".
                 save_to_output_file: bool
                     Булева переменная. Если True, то производится сохранение в выходной файл. В противном случае нет. По умолчанию "True".
+                save_last_days: bool
+                    Булева переменная. Если True, то происходит сохранение в файл последних last_n_days. 
+                    Это нужно для обновления регионов для сохранения в выходной файл последних 28 дней.
 
             Returns:
             ----------
@@ -977,8 +1049,8 @@ class ExportService:
         all_18_new, all_14_44_new = self.sum_2_channels(
                                                 all_18_df = all_18, 
                                                 all_14_44_df = all_14_44, 
-                                                columns_to_merge = ['Date', 'regionName', 'ЦА'], 
-                                                date_column = 'Date'
+                                                columns_to_merge = [date_column, 'regionName', 'ЦА'], 
+                                                date_column = date_column
                                     )
         # Новый датафрейм для аудитории "Все 18+". Перезаписываем его в словарь
         results_analysis['All 18+'] = all_18_new
@@ -987,7 +1059,7 @@ class ExportService:
 
         # ШАГ. 3. Финальное преобразование таблиц
         for bca, df in results_analysis.items():
-            results_analysis[bca] = df.pivot(index = 'Date', columns = 'tvCompanyName', values = 'Share').reset_index()
+            results_analysis[bca] = df.pivot(index = date_column, columns = 'tvCompanyName', values = 'Share').reset_index()
         
         # ШАГ. 4. Выстраивание нужного порядка колонок
         results_analysis = {
@@ -996,6 +1068,7 @@ class ExportService:
             if bca in results_analysis
         }
 
+        # Сохранение в выходной файл с историческими данными свежую выгрузку
         if save_to_output_file:
             print(Color.BOLD + Color.VIOLET + "=== СОХРАНЯЮ ВЫГРУЖЕННЫЕ ДАННЫЕ В ВЫХОДНЫЕ ФАЙЛЫ ===" + Color.END)
 
@@ -1008,13 +1081,15 @@ class ExportService:
                 new_data = results_analysis[bca]
                 
                 if len(new_data) != 0:
-                    old_df['Date'] = pd.to_datetime(old_df['Date'])
-                    new_data['Date'] = pd.to_datetime(new_data['Date'])
-                    updated_dict[bca] = Builder().update_table(old_df, new_data, 'Date')
+                    old_df[date_column] = pd.to_datetime(old_df[date_column])
+                    new_data[date_column] = pd.to_datetime(new_data[date_column])
+                    updated_dict[bca] = Builder().update_table(old_df, new_data, date_column)
 
             # Сохранение в файл обновленных данных
-            Builder().save_tables_to_excel(updated_dict, historical_filepath, 'Date')
+            Builder().save_tables_to_excel(updated_dict, historical_filepath, date_column)
 
+        # Сохранение в выходной файл последних last_n_days
+        if save_last_days and last_n_days != None and filepath_last_n_days != None:
             # ШАГ 6. Отрезание последних 28 дней из выгрузки
             df_dict_tail = {}
             for bca, df in results_analysis.items():
@@ -1047,7 +1122,9 @@ class ExportService:
             tasks_json_full: dict, 
             columns_order_path: str, 
             historical_filepath: str, 
-            save_to_output_file: bool = True
+            save_to_output_file: bool = True,
+            statistic_name: str = 'Share',
+            date_col_name: str = 'Date'
         ):
         """
             Метод для выгрузки данных ПО ВСЕМ КАНАЛАМ-ГОРОДАМ за определенный период.
@@ -1062,6 +1139,11 @@ class ExportService:
                     Путь к файлу с историческими данными.
                 save_to_output_file: bool
                     Булева переменная. Если True, то производится сохранение в выходной файл. В противном случае нет. По умолчанию "True".
+                statistic_name: str = 'Share'
+                    Название выгружаемой статистики для корректного обновления столбцов итоговой таблицы. По умолчанию "Share".
+                date_col_name: str = 'Date'
+                    Название столбца с датами. По умолчанию "Date".
+
         """
         target_date = pd.to_datetime(self.date_filter[0][0])
         target_date_str = f"{MONTHS_RU[target_date.month]} {target_date.year}"
@@ -1107,9 +1189,10 @@ class ExportService:
 
         # ШАГ. 3. Финальное преобразование таблиц
         for bca, df in results.items():
+            df.rename(columns = {date_col_name: 'Date'}, inplace = True)
             df['Date'] = target_date_str
-            df = df[['Date', 'tvCompanyName', 'Share']]
-            results[bca] = df.pivot(index = 'Date', columns = 'tvCompanyName', values = 'Share').reset_index()
+            df = df[['Date', 'tvCompanyName', statistic_name]]
+            results[bca] = df.pivot(index = 'Date', columns = 'tvCompanyName', values = statistic_name).reset_index()
         
         # ШАГ. 4. Выстраивание нужного порядка колонок
         results = {
@@ -1485,7 +1568,7 @@ class ExportService:
                 print(Color.BOLD + f"Сегодня предыдущий месяц закрываем! Пожалуйста, подождите ..." + Color.END)
 
                 # Если раннее выгрузили данные по этому периоду
-                if len(results_from_teamlead['full_month']) != 0:
+                if len(results_from_teamlead['fact_month']) != 0:
 
                     print(
                         f"Раннее были выгружены данные за прошлый месяц ДЕКАБРЬ {current_year - 1} года. " + \
@@ -1495,7 +1578,7 @@ class ExportService:
                     # Формирование выходной таблицы
                     data_new = ExportService.append_monthly_to_file(
                                     current_year - 1,
-                                    results_from_teamlead['full_month'],
+                                    results_from_teamlead['fact_month'],
                                     columns_order_filepath,
                                     monthly_data_filepath
                                 )
@@ -1570,7 +1653,7 @@ class ExportService:
                 print(Color.BOLD + f"Сегодня предыдущий месяц {last_month} закрываем! Пожалуйста, подождите ..." + Color.END)
 
                 # Если раннее выгрузили данные по этому периоду
-                if len(results_from_teamlead['full_month']) != 0:
+                if len(results_from_teamlead['fact_month']) != 0:
 
                     print(
                         f"Раннее были выгружены данные за прошлый месяц {last_month} {current_year} года. " + \
@@ -1580,7 +1663,7 @@ class ExportService:
                     # Формирование выходной таблицы
                     data_new = ExportService.append_monthly_to_file(
                                     current_year,
-                                    results_from_teamlead['full_month'],
+                                    results_from_teamlead['fact_month'],
                                     columns_order_filepath,
                                     monthly_data_filepath
                                 )

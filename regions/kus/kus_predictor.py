@@ -4,8 +4,7 @@ import os
 from datetime import datetime, date
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from OMA_tools.io_data.operations import File, Table, Dict_Operations
-from OMA_tools.io_data.dates import Dates_Operations
+from OMA_tools.io_data.operations import Dict_Operations
 from OMA_tools.io_data.colors import *
 
 from OMA_tools.regions.data_extraction.export_data import *
