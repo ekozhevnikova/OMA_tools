@@ -326,6 +326,11 @@ class Federal_Postprocessing:
             print('Ошибка! Вы пытаетесь сохранить пустой DataFrame!')
             return
         
+        # НОВЫЙ КУСОК
+        data_new = data_new.fillna('')
+        data_new = data_new.replace(r'^\s*$', '', regex = True)
+        # КОНЕЦ НОВОГО КУСКА
+        
         # Читаем существующие данные
         comments = pd.read_excel(filepath)
 

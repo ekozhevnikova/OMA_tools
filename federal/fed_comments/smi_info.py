@@ -4,11 +4,7 @@ import pymorphy3 as pmrph
 import re
 import math
 from datetime import datetime, timedelta
-
-class color:
-   BOLD = '\033[1m'
-   PURPLE = '\033[95m'
-   END = '\033[0m'
+from OMA_tools.io_data.colors import *
 
 
 class SMI_info:
@@ -20,25 +16,38 @@ class SMI_info:
     
 
     @staticmethod
-    # Функция для округления
     def round_number(match):
-        #return str(round(float(match.group())))
+        """
+            Метод для округления
+        """
         return str(math.ceil(float(match.group())))
 
 
     @staticmethod
-    # Функция для замены чисел на целые с округлением
     def replace_numbers(comment):
+        """
+            Метод для замены чисел на целые с округлением
+        """
         # Используем регулярное выражение для замены
         return re.sub(r'\d+\.\d+', SMI_info.round_number, comment)
     
 
     @staticmethod
-    def sum_identical_sentences_in_text(text):
+    def sum_identical_sentences_in_text(text: str):
         """
             Объединение одинаковых предложений ВНУТРИ одного текста.
             Пример: "Сокращение рекламных объемов 30 GRP. Сокращение рекламных объемов 20 GRP." =>
             "Сокращение рекламных объемов 50 GRP."
+
+            Параметры:
+            ----------
+                text: str
+                    Строка, которую нужно преобразовать
+
+            Returns:
+            ----------
+                str:
+                    Преобразованная строка
         """
         if not text or not isinstance(text, str):
             return text
@@ -72,14 +81,14 @@ class SMI_info:
     
 
     @staticmethod
-    def merge_identical_rows(df, group_columns = ['Канал', 'Дата', 'Месяц']):
+    def merge_identical_rows(df: pd.DataFrame, group_columns: list = ['Канал', 'Дата', 'Месяц']) -> pd.DataFrame:
         """
-        Объединение строк с одинаковыми ключами в таблице.
+            Объединение строк с одинаковыми ключами в таблице.
         """
         result_rows = []
         
         # Группировка строк
-        df_sorted = df.sort_values(by=group_columns)
+        df_sorted = df.sort_values(by = group_columns)
         grouped = df_sorted.groupby(group_columns)
         
         for (channel, date, month), group in grouped:
@@ -108,8 +117,7 @@ class SMI_info:
 
 
     @staticmethod
-    # Функция для объединения комментариев
-    def combine_comments(group, flag_by_days):
+    def combine_comments(group, flag_by_days: bool):
         """
             Функция, объединяющая комментарии по одинаковым каналам, месяцам и датам.
         """
@@ -142,16 +150,23 @@ class SMI_info:
         return SMI_info.combine_comments(group, False)
 
     
-    def read_smi_file(self, channel: str, month: str, channels_need_replace: dict, year: int):
+    def read_smi_file(self, channels_need_replace: dict, year: int):
         """
             Функция для чтения файла от отдела СМИ по переброскам.
-            Args:
-                smi_filepath: Имя файла/полный путь к файлу с Перебросками от отдела СМИ.
-                channel: Канал, по которому будем смотреть изменения Объемов.
-                month: Месяц, по которому будем смотерть изменения Объемов.
-                channels_need_replace: Словарь каналов, которые нуждаются в замене имени.
-                year: Год, по которому будем смотерть изменения Объемов.
+
+            Параметры:
+            ----------
+                channel: str
+                    Канал, по которому будем смотреть изменения Объемов.
+                month: str
+                    Месяц, по которому будем смотерть изменения Объемов.
+                channels_need_replace: dict
+                    Словарь каналов, которые нуждаются в замене имени.
+                year: int
+                    Год, по которому будем смотерть изменения Объемов.
+
             Returns:
+            ----------
                 volume_transfer_: DataFrame с изменениями обьемов по конкретному каналу, месяцу и Году.
             
         """
@@ -163,9 +178,9 @@ class SMI_info:
             'ТВ3': 'ТВ-3',
             'ТНТ4': 'ТНТ 4'
         }
-        channel_not_found = ''
         
         try:
+            print('\n' + Color.NAVY + "Читаю файл по Переброскам-Сокращениям от отдела СМИ" + Color.END)
             data = pd.read_excel(self.smi_filepath, skiprows = 1, sheet_name = 'Итоги')
 
             # Сохраняем исходные индексы из файла (+3 для перевода в Excel строки)
@@ -223,7 +238,8 @@ class SMI_info:
                         if pd.isna(launch_date) or str(launch_date).strip() == '':
                             # Если и там пусто, тогда выдаем сообщение об ошибке
                             error_msg = (
-                                f'Отдел СМИ забыл заполнить ячейки "Дата осуществления переброски" и "Дата запуска переброски" в строке {excel_row}. '
+                                'Отдел СМИ забыл заполнить ячейки ' + Color.BOLD + "Дата осуществления переброски" + Color.END + \
+                                ' и ' + Color.BOLD + "Дата запуска переброски" + Color.END +  ' в строке {excel_row}. ' + \
                                 f'Пожалуйста, заполните их самостоятельно и сохраните файл, затем запустите код повторно.'
                             )
                             raise ValueError(error_msg)
@@ -235,10 +251,17 @@ class SMI_info:
                                 else:
                                     new_date = launch_date.strftime('%Y-%m-%d')
                                 new_dates.append(new_date)
-                                print(f'В строке {excel_row} автоматически заполнена "Дата осуществления переброски" значением "{new_date}" из "Дата запуска переброски"')
+                                print(
+                                    'В строке ' + Color.BOLD + f'{excel_row}' + Color.END + ' автоматически заполнена ' + \
+                                    Color.BOLD + '"Дата осуществления переброски"' + Color.END + \
+                                    ' значением ' + Color.BOLD + f'"{new_date}"' + Color.END + ' из ' + \
+                                    Color.BOLD + '"Дата запуска переброски"' + Color.END + '.'
+                                )
+
                             except (ValueError, AttributeError) as e:
                                 error_msg = (
-                                    f'В строке {excel_row} не удалось преобразовать дату из столбца "Дата запуска переброски". '
+                                    f'В строке {excel_row} не удалось преобразовать дату из столбца ' + \
+                                    Color.BOLD + '"Дата запуска переброски"' + Color.END + '. ' + \
                                     f'Пожалуйста, проверьте формат даты в этой ячейке и исправьте его.'
                                 )
                                 raise ValueError(error_msg)
@@ -258,46 +281,51 @@ class SMI_info:
                     )
                     raise ValueError(error_msg)
 
-                #    new_date = old_dates[i].strftime('%Y-%m-%d')
-                #    new_dates.append(new_date)
-#
-                #except (ValueError, pd.errors.ParserError) as e:
-                #    excel_row = excel_rows[i]
-                #    
-                #    error_msg = (
-                #                f'Отдел СМИ забыл заполнить ячейку "Дата осуществления переброски" в строке {excel_row}. '
-                #                f'Пожалуйста, заполните самостоятельно. '
-                #                f'Скопируйте дату из столбца "Дата запуска переброски" из строки {excel_row} и вставьте её в ячейку {excel_row} столбца "Дата осуществления переброски". '
-                #                f'Сохраните изменения в файле и запустите код повторно.'
-                #            )
-                #    
-                #    raise ValueError(error_msg)
-
             volume_transfer['Дата осуществления переброски'] = volume_transfer['Дата осуществления переброски'].replace(old_dates, new_dates)
-            volume_transfer_ = volume_transfer.loc[(volume_transfer['Месяц'] == month) & (volume_transfer['Канал'] == channel)].reset_index(drop = True)
 
-            if len(volume_transfer_) < 1:
-                channel_not_found = channel
-        
-            volume_transfer_['Комментарий'] = volume_transfer_['Комментарий'].apply(str)
-            return volume_transfer_, channel_not_found
+            # НОВЫЙ КУСОК
+            return volume_transfer
         
         except FileNotFoundError:
             print('Файл с Перебросками-Сокращениями от СМИ не найден. Пожалуйста, добавьте его в соответствующую папку!')
+    
+
+    def calculate_volume_transfer(self, volume_transfer: pd.DataFrame, channel: str, month):
+      
+        volume_transfer_ = volume_transfer.loc[
+            (volume_transfer['Месяц'] == month) & \
+            (volume_transfer['Канал'] == channel)
+        ].reset_index(drop = True)
+        
+        volume_transfer_['Комментарий'] = volume_transfer_['Комментарий'].apply(str)
+
+        return volume_transfer_
 
     
-    def get_volumes_comments(self, delta_df, channels_need_replace, year: int, df_limits, flag_by_days, smi_criteria = 0.1):
+    def get_volumes_comments(
+            self, 
+            smi_df: pd.DataFrame, 
+            delta_df, 
+            df_limits, 
+            flag_by_days, 
+            smi_criteria = 0.1
+        ):
         """
             Функция для генерации комментариев по изменению объемов из файла от отдела СМИ (Новое)Переброски-сокращения.xlsm.
             Args:
-                delta_df: DataFrame с изменениями по дням или накопленными изменениями из Федерального Кубика.
-                year: Год по которому смотрим изменения.
-                smi_criteria: Критерий, согласно которому изменения будет относиться к критическим или нет.
+                smi_df: pd.DataFrame
+                    Таблица с перебросками от отдела СМИ
+                delta_df: pd.DataFrame 
+                    Таблица с изменениями по дням или накопленными изменениями из Федерального Кубика.
+                year: int
+                    Год по которому смотрим изменения.
+                smi_criteria: float
+                    Критерий, согласно которому изменения будет относиться к критическим или нет.
             Returns:
-                result_df: DataFrame с комментариями по изменению объемов на Федеральных каналах.
+                result_df: pd.DataFrame 
+                    Таблица с комментариями по изменению объемов на Федеральных каналах.
         """
         comments_full = {}
-        channels_not_found = {}
         for i in range(len(delta_df)):
             #Выделяем канал, месяц, дату из таблицы с изменениями по дням Фед. Кубик
             channel_1 = delta_df.iloc[i]['Канал']
@@ -310,12 +338,12 @@ class SMI_info:
             day_cubik = pd.to_datetime(delta_df.iloc[i]['Дата']).day
             month_1 = str(delta_df.iloc[i]['Месяц']).split('\'')[0].title()
             delta_grp = delta_df.iloc[i]['Изменение GRP']
-            volume_transfer, channel_not_found = self.read_smi_file(channel_1, month_1, channels_need_replace, year)
+            #volume_transfer, channel_not_found = self.read_smi_file(channel_1, month_1, channels_need_replace, year)
 
-            if (month_1 in channels_not_found.keys() and channel_not_found):
-                channels_not_found[month_1].add(channel_not_found)
-            elif channel_not_found:
-                channels_not_found[month_1] = set([channel_not_found])
+            # НОВЫЙ КУСОК
+            volume_transfer = self.calculate_volume_transfer(smi_df, channel_1, month_1)
+            # КОНЕЦ НОВОГО КУСКА
+
             
             pattern_telemag = 'телемагазины'
             pattern_setka = 'корректировка сетки'
@@ -513,7 +541,7 @@ class SMI_info:
 
         #Если не нашлось релевантных данных
         if len(result) == 0:
-            return [], []
+            return pd.DataFrame()
         
         result_df = pd.concat(result)
         result_df['Дата'] = pd.to_datetime(result_df['Дата'], format = '%Y-%m-%d').dt.strftime('%Y-%m-%d')
@@ -537,9 +565,6 @@ class SMI_info:
                         (df['Дата'] - df['Дата из СМИ']).abs() < timedelta(days = 3)
                         ].groupby(['Канал', 'Месяц', 'Дата']).apply(SMI_info.combine_comments_by_periods).reset_index(drop = True)
 
-
-        #df_result.drop_duplicates(['Канал', 'Месяц', 'Дата'], inplace=True)
-
         #Приведение чисел в стобце Комментарий к целочисленному виду
         comments_old = list(df_result['Комментарий'])
         updated_comments = [SMI_info.replace_numbers(comment) for comment in comments_old]
@@ -553,16 +578,13 @@ class SMI_info:
 
         # Применяем функцию к нашему списку
         df_result_cleaned = SMI_info.merge_identical_rows(df_result_cleaned)
-        #df_result_cleaned['Комментарий'] = df_result_cleaned['Комментарий'].replace(text_init, text_updated)
 
         if flag_by_days:
-            #df_result_cleaned_ = df_result_cleaned.loc[(df_result_cleaned['Дата осуществления'] == True)]
             # Определяем уникальные каналы через группировку
             is_unique = df_result_cleaned.groupby('Канал')['Канал'].transform('count') == 1
 
             # Применяем фильтр
             df_result_cleaned_ = df_result_cleaned.loc[is_unique | (df_result_cleaned['Дата осуществления'] == True)]
-            #print(df_result_cleaned_)
-            return df_result_cleaned_, channels_not_found
+            return df_result_cleaned_
         else:
-            return df_result_cleaned, channels_not_found
+            return df_result_cleaned

@@ -1,9 +1,11 @@
 import pandas as pd
 import numpy as np
-from datetime import datetime
+from datetime import date, datetime
 import glob
 import os
 import re
+from OMA_tools.io_data.colors import *
+from OMA_tools.federal.fed_comments.fed_postprocessing import Federal_Postprocessing
 
 
 
@@ -13,10 +15,83 @@ class Federal_Preprocessing:
     """
     def __init__(self, df):
         self.df = df
+    
+
+    @staticmethod
+    def actualize_comments_file(filepath_comments_full: str, output_filepath: str, n: int = 1):
+        """
+            Метод для предварительно актуализации файла "Комментарии питон.xlsx". 
+            Требуется для того, чтобы вручную не вставлять новые или заполненные комментарии обновлялись автоматически перед новым запуском.
+            В файл записываются комментарии за последний месяц.
+
+            Параметры:
+            ----------
+            filepath_comments_full: str
+                Путь к файлу с фулл-комментариями
+            output_filepath: str
+                Путь к файлу с комментариями, которые генерируются через питон
+            n: int
+                Количество последних месяцев, которые будут записываться в файл перед генерацией комментариев.
+            
+            Returns:
+            ----------
+
+        """
+        today = pd.Timestamp.today().normalize()            # сегодня, без времени
+        one_month_ago = today - pd.DateOffset(months = n)  # ровно 1 месяц назад
+
+        # Чтение файла с фулл-комментариями. Из файла считаются только нужные колонки
+        data_full = pd.read_excel(filepath_comments_full, usecols = [0, 1, 2, 3, 4, 5, 6])
+        # Конвертация названий колонок на заглавную букву
+        data_full.columns = data_full.columns.str.capitalize()
+
+        data_full.rename(columns = {
+                                list(data_full.columns)[3]: 'Изменение GRP', 
+                                list(data_full.columns)[5]: 'Доп столбец'
+                            },
+                        inplace = True
+        )
+
+        # Замена Nan, None на пустую строку
+        data_full = data_full.fillna('')
+        data_full = data_full.replace(r'^\s*$', '', regex = True)
+
+        data_full['Дата'] = pd.to_datetime(data_full['Дата'], errors = 'coerce')
+
+        # Отбор комментариев за последний месяц
+        df_recent = data_full[data_full['Дата'] >= one_month_ago]
+        sorted_df_recent = df_recent.sort_values(['Дата']).reset_index(drop = True)
+
+        str_cols = ['Канал', 'Месяц', 'Доп столбец', 'Комментарий']
+        for str_col in str_cols:
+            sorted_df_recent[str_cols].astype(str)
+
+        sorted_df_recent['Изменение GRP'] = (
+            pd.to_numeric(sorted_df_recent['Изменение GRP'], errors='coerce')
+            .fillna(0.0)
+            .astype('float64')
+            .replace(0, '')
+        )
+
+        sorted_df_recent['Порог'] = (
+            pd.to_numeric(sorted_df_recent['Порог'], errors='coerce')
+            .fillna(0)
+            .astype('int64')
+            .replace(0, '')
+        )
+
+        sorted_df_recent['Дата'] = sorted_df_recent['Дата'].dt.strftime('%d.%m.%Y')
+
+        # Сохраняем
+        Federal_Postprocessing.make_style_of_table(
+            filepath = output_filepath, 
+            output_df = sorted_df_recent, 
+            sheet_name = 'Sheet1'
+        )
 
 
     @staticmethod
-    def extract_date_from_filename(filename):
+    def extract_date_from_filename(filename: str):
         """
             Функция для извлечения даты из файла с использованием регулярных выражений.
         """
@@ -34,14 +109,21 @@ class Federal_Preprocessing:
 
 
     @staticmethod
-    def read_cubik(filename, sheet_name = 'прогнозВИ'):
+    def read_cubik(filename: str, sheet_name: str = 'прогнозВИ') -> pd.DataFrame:
         """
             Функция для чтения данных из Федерального Кубика
-            Args:
-                filename: Полный путь к файлу с данными из Федерального Кубика
-                sheet_name: имя листа, с которого будем брать данные (по умолчанию "прогнозВИ")
-            Return:
-                data_cubik: Данные из Федерального кубика
+
+            Параметры:
+            ----------
+                filename: str
+                    Полный путь к файлу с данными из Федерального Кубика
+                sheet_name: str
+                    Имя листа, с которого будем брать данные. По умолчанию "прогнозВИ"
+
+            Returns:
+            ----------
+                data_cubik: pd.DataFrame
+                    Данные из Федерального кубика
         """
         try:
             data_cubik = pd.read_excel(filename, sheet_name = sheet_name, skiprows = 2)
@@ -84,14 +166,19 @@ class Federal_Preprocessing:
             print('Файл с данными из Федерального кубика не найден! Пожалуйста, добавьте его в соответствующую папку!')
     
     
-    def cut_data_cubik(self, start_date: str):
+    def cut_data_cubik(self, start_date: str) -> pd.DataFrame:
         """
             Функция для выделения данных за определенный период для анализа из Федерального Кубика
-            Args:
-                data_cubik: DataFrame Федеральный кубик
-                start_date: дата в формате Год-месяц-день ('%Y-%m-%d')
-            Return:
-                need_data: Обрезанный DataFrame из Федерального кубика
+
+            Параметры:
+            ----------
+                start_date:str
+                    Дата в формате Год-месяц-день ('%Y-%m-%d')
+
+            Returns:
+            ----------
+                need_data: pd.DataFrame
+                    Обрезанный DataFrame из Федерального кубика
         """
         #Определение даты, начиная с которой будем смотреть изменения GRP
         #start_date = '2025-04-03 15:00:00'
@@ -107,16 +194,25 @@ class Federal_Preprocessing:
     
 
     @staticmethod
-    def calculate_differencies(need_data, df_limits):
+    def calculate_differencies(need_data: pd.DataFrame, df_limits: pd.DataFrame):
         """
             Функция для расчета изменений по дням, исходя из Федерального кубика.
-            Args:
-                need_data: обрезанные данные из Федерального кубика
-                df_limits: DataFrame с порогами
-            Return:
-                general_df_by_dates: dict of DataFrames с изменениями по дням для каждого канала.
-                df_by_dates_need_comment: dict of DataFrames с изменениями по дням для каждого канала, приведенный к определенному виду.
-                Ключ: год, по которому обнаружены изменения по каналам; Значение: датафрейм с изменениями.
+
+            Параметры:
+            ----------
+                need_data: pd.DataFrame
+                    Обрезанные данные из Федерального кубика
+                df_limits: pd.DataFrame
+                    Таблица с порогами
+
+            Returns:
+            ----------
+                general_dict_by_dates: dict
+                    Словарь датафреймов с изменениями по дням для каждого канала.
+                by_dates_need_comment_dict: dict
+                    Словарь датафреймов с изменениями по дням для каждого канала, приведенный к определенному виду.
+                        Ключ: год, по которому обнаружены изменения по каналам; 
+                        Значение: датафрейм с изменениями.
         """
         def round_half_up(x):
             return int(x + 0.5)
@@ -196,14 +292,21 @@ class Federal_Preprocessing:
         return general_dict_by_dates, by_dates_need_comment_dict
     
     
-    def calculate_accumulated_diff(self, general_df_by_dates, df_limits):
+    def calculate_accumulated_diff(self, general_df_by_dates: dict, df_limits: pd.DataFrame) -> pd.DataFrame:
         """
-            Функция для расчета накопленных измененй за несколько дней.
-            Args:
-                general_df_by_dates: словарь с изменениями по дням, согласно данным из Федерального кубика
-                df_limits: DataFrame с порогами
+            Функция для расчета накопленных изменений за несколько дней.
+
+            Параметры:
+            ----------
+                general_df_by_dates: dict
+                    Словарь с изменениями по дням, согласно данным из Федерального кубика
+                df_limits: pd.DataFrame
+                    Таблица с порогами
+
             Returns:
-                df_summ_need_comment: DataFrame с накопленными изменениями за определенный период
+            ----------
+                df_summ_need_comment: pd.DataFrame
+                    Таблица с накопленными изменениями за определенный период
         """
         dates = self.df.index.to_list()
         #Сбор суммарнных изменений за период в единый DataFrame
@@ -230,10 +333,16 @@ class Federal_Preprocessing:
     def influence_out_house(kus_file: str):
         """
             Функция для чтения файла с коэффициентами внедома
-            Args:
-                kus_file: путь к файлу с прогнозом КУСа.
+
+            Параметры:
+            ----------
+                kus_file: str
+                    Путь к файлу с прогнозом КУСа.
+
             Returns:
-                KUS_koeff_cleaned: DataFrame c коэффициентами внедома
+            ----------
+                KUS_koeff_cleaned: pd.DataFrame 
+                    Таблица c коэффициентами внедома
         """
         try:
             KUS_koeff = pd.read_excel(kus_file, sheet_name = 'коэф.внедом', skiprows = 2)
@@ -258,7 +367,6 @@ class Federal_Preprocessing:
                 },
                 inplace = True)
             
-            #KUS_koeff_cleaned = Federal_Comments.change_channels_name(channel_names_init, KUS_koeff_cleaned, 'Канал')
             KUS_koeff_cleaned['Канал'] = KUS_koeff_cleaned['Канал'].str.upper()
             
             #Изменение столбца с каналами
@@ -288,13 +396,26 @@ class Federal_Preprocessing:
     
     
     @staticmethod
-    def find_data_file(folder_path: str, start_date: str, desired_year: int, param: str) -> str:
+    def find_data_file(
+        folder_path: str, 
+        start_date: str, 
+        desired_year: int, 
+        param: str
+    ) -> str:
         """
             Метод для поиска нужного файла со сравнением прогнозов а также с прогнозом КУС.
-            - Для метода "КУС" поиск производится по году, на который строится прогноз.
-            - Для метода "Сравнение прогнозов" поиск производится по файлам исключительно формата .xlsm.
-              Поиск файла производится, исходя из желаемого года и даты старта.
+                - Для метода "КУС" поиск производится по году, на который строится прогноз.
+                - Для метода "Сравнение прогнозов" поиск производится по файлам исключительно формата .xlsm.
+                  Поиск файла производится, исходя из желаемого года и даты старта.
         """
+        # НОВЫЙ КУСОК
+        # Определяем сегодняшний месяц и год
+        today = date.today()
+        current_year = today.year
+        current_month = today.month
+        # КОНЕЦ НОВОГО КУСКА
+
+
         if param not in ['Сравнение прогнозов', 'КУС']:
             raise ValueError("Метод должен быть 'Сравнение прогнозов' или 'КУС'.")
         
@@ -316,12 +437,15 @@ class Federal_Preprocessing:
                     
                     # Исправлено: используем параметры функции
                     if desired_year == y_comp and start_date_copy == start_comp:
-                        print(f'Найден подходящий файл: {file}')
+                        print('Найден подходящий файл: ' + Color.BOLD + f'{file}' + Color.END)
                         return file_path
 
             return None
 
         elif param == 'КУС':
+
+            #Создаем путь до файла с прогнозом КУС, основываясь на обрабатываем году.
+            #folder_path_modified = folder_path + str(desired_year) + '/'
             # Преобразуем start_date в объект datetime
             try:
                 start_date_obj = datetime.strptime(start_date, '%d.%m.%Y')
@@ -347,14 +471,38 @@ class Federal_Preprocessing:
                         
                         # Вычисляем разницу в днях
                         date_diff = abs((mod_date - start_date_obj).days)
+
+                        # НОВЫЙ КУСОК
+                        # Определяем, нужно ли брать самый свежий файл из папки
+                        take_latest = desired_year > current_year and current_month == 12
+
+                        if take_latest:
+                            print(
+                                '\n' + Color.BOLD + Color.DEEP_PINK + f'Сейчас Декабрь {current_year} года. ' + Color.END +'\n' + \
+                                f'Буду использовать самый свежий файл с прогнозом КУС на {current_year + 1} год, который есть на данный момент.')
+                            
+                            # Берём самый свежий файл из папки
+                            folder = os.path.dirname(file_path)
+                            candidates = [
+                                os.path.join(folder, f)
+                                for f in os.listdir(folder)
+                                if os.path.isfile(os.path.join(folder, f))
+                            ]
+                            # Самый свежий по дате модификации
+                            file_path = max(candidates, key=os.path.getmtime)
+
+                            # Пересчитываем дату/разницу под новый файл
+                            mod_timestamp = os.path.getmtime(file_path)
+                            mod_date = datetime.fromtimestamp(mod_timestamp)
+                            date_diff = abs((mod_date - start_date_obj).days)
                         
                         # Проверяем, что дата модификации отличается не более чем на неделю
-                        if date_diff > 7:
+                        if date_diff > 7 and not take_latest:
                             #print(f"Файл {file} пропущен: дата модификации {mod_date.strftime('%d.%m.%Y')} отличается от {start_date} на {date_diff} дней (>7)")
                             continue
                         
                         # Читаем файл для проверки года
-                        KUS_forecast = pd.read_excel(file_path, sheet_name='было-стало', skiprows=5, nrows=3)
+                        KUS_forecast = pd.read_excel(file_path, sheet_name = 'было-стало', skiprows = 5, nrows = 3)
                         
                         # Вычленяем год из файла
                         forecast_year = int(re.findall(r'\d+', KUS_forecast.columns[13])[0])
@@ -372,7 +520,7 @@ class Federal_Preprocessing:
                             print(f"Файл {file} пропущен: год прогноза {forecast_year} не соответствует желаемому {desired_year}")
                             
                     except Exception as e:
-                        print(f"Ошибка при обработке файла {file}: {e}")
+                        print(Color.BOLD + Color.RED + f"❌ Ошибка при обработке файла {file}: {e}" + Color.END)
                         continue
             
             if not valid_files:
@@ -382,10 +530,10 @@ class Federal_Preprocessing:
             # Выбираем файл с минимальным отклонением по дате
             if len(valid_files) == 1:
                 selected_file = valid_files[0]
-                print(f"\n ✅ Выбран файл: {selected_file['name']}")
+                print(f"\n ✅ Выбран файл: " + Color.BOLD + f"{selected_file['name']}" + Color.END)
             else:
                 # Сортируем по отклонению (чем меньше, тем лучше)
-                valid_files.sort(key=lambda x: x['diff'])
+                valid_files.sort(key = lambda x: x['diff'])
                 selected_file = valid_files[0]
                 print(f"\nНайдено несколько файлов. Выбран файл с минимальным отклонением ({selected_file['diff']} дн.): {selected_file['name']}")
             
@@ -399,12 +547,20 @@ class Federal_Preprocessing:
     def get_years_from_table(df, column: str = 'Месяц', century: int = 2000) -> list:
         """
             Извлекает уникальные годы из столбца "Месяц". На выходе формирует список из всевозможных лет.
-            Args:
-                df: датафрейм, в котором собираемся производить поиск уникальных лет
-                century: текущий век. По умолчанию предполагается, что 21 век.
-                column: название столбца, в котором будем производить поиск. По умолчанию столбец с названием "Месяц".
-                        Месяц записан в виде "Январь'25".
-            Returns: list: список из уникальных лет, отсортированных в порядке увеличения.
+
+            Параметры:
+            ----------
+                df: pd.DataFrame
+                    Таблица, в которой собираемся производить поиск уникальных лет
+                century: int
+                    Текущий век. По умолчанию предполагается, что 21 век.
+                column: str
+                    Название столбца, в котором будем производить поиск. По умолчанию столбец с названием "Месяц".
+                    Месяц записан в виде "Январь'25".
+            Returns: 
+            ----------
+                list: 
+                    Cписок из уникальных лет, отсортированных в порядке увеличения.
         """        
         years = set()
         

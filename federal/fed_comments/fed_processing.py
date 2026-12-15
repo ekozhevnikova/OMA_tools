@@ -4,6 +4,7 @@ import re
 import pymorphy3 as pmrph
 from pathlib import Path
 import datetime
+from datetime import date
 from OMA_tools.io_data.operations import Table, Dict_Operations
 from OMA_tools.io_data.colors import *
 from OMA_tools.federal.fed_comments.fed_preprocessing import Federal_Preprocessing
@@ -188,6 +189,8 @@ class Federal_Processing:
     ### НОВАЯ ВЕРСИЯ МЕТОДА BY_DAYS ###
     def BY_DAYS(
             self, 
+            comments_full_file: str,
+            comments_file_actual: str,
             forecast_comparison_filepath: str,
             kus_filepath: str, 
             start_date: str, 
@@ -209,6 +212,9 @@ class Federal_Processing:
                 smi_by_days: Комментарии с изменениями объемов по дням
                 general_by_days: Комментарии с изменения по дням, исходя из таблицы со сравнением прогнозов, а также файла от СМИ
         """
+        print(Color.BOLD + 'Перед обновлением актуализирую файл "Комментарии питон.xlsx" для дальнейшего корректного обновления.' + Color.END + '\n')
+        Federal_Preprocessing.actualize_comments_file(comments_full_file, comments_file_actual)
+
         #Определение порогов
         df_limits = Federal_Processing.define_limits(self.limits_file)
         #Чтение данных из федерального кубика
@@ -246,8 +252,11 @@ class Federal_Processing:
             print('\n')
 
         for year in years:
-            print(Color.BOLD + Color.BLUE + f'Обрабатываем {year} год' + Color.END)
-            #try:
+            print(Color.BOLD + Color.BLUE + f'=== ОБРАБАТЫВАЕМ {year} ГОД ===' + Color.END)
+
+            # НОВЫЙ КУСОК
+            kus_filepath_per_year = kus_filepath + str(year) + '/'
+            # КОНЕЦ НОВОГО КУСКА
 
             # Генерация нужного порядка месяцев нужного формат, основываясь на годе
             month_order = Federal_Processing.generate_month_order(year)
@@ -257,11 +266,15 @@ class Federal_Processing:
 
             # Поиск нужных файлов со Сравнением прогнозов и КУС, исходя из года и даты
             self.forecast_comparison_file = Federal_Preprocessing.find_data_file(forecast_comparison_filepath, start_date, year, 'Сравнение прогнозов')
-            kus_file = Federal_Preprocessing.find_data_file(kus_filepath, start_date, year, 'КУС')
+            #kus_file = Federal_Preprocessing.find_data_file(kus_filepath, start_date, year, 'КУС')
+
+            # НОВЫЙ КУСОК
+            kus_file = Federal_Preprocessing.find_data_file(kus_filepath_per_year, start_date, year, 'КУС')
+            # КОНЕЦ НОВОГО КУСКА
 
             if self.forecast_comparison_file is None:
                 print('\n')
-                print(Color.BOLD + f'😢 Файл со сравнением прогнозов для {year} года не найден! Пожалуйста, вставьте его в соответствующую папку!' +
+                print(Color.BOLD + Color.RED + f'❌ Файл со сравнением прогнозов для {year} года не найден! Пожалуйста, вставьте его в соответствующую папку!' +
                       f' Проверьте, чтобы дата, с которой хотим смотреть изменения, совпадала с первоначальной датой в файле со Сравнением прогнозов по {year} году.' + 
                       Color.END)
 
@@ -269,13 +282,12 @@ class Federal_Processing:
 
             elif kus_file is None:
                 print('\n')
-                print(Color.BOLD + f'😢 Файл с прогнозом КУСа для {year} года не найден! Пожалуйста, вставьте его в соответствующую папку!' +
+                print(Color.BOLD + Color.RED + f'❌ Файл с прогнозом КУСа для {year} года не найден! Пожалуйста, вставьте его в соответствующую папку!' +
                       ' Файл нужно добавлять даже, если не было корректировки прогноза!' + Color.END)
             
             else:
-                print(Color.GREEN + f'✅ Файлы для {year} года найдены! Начинаю анализ. Пожалуйста, подождите ...' + Color.END)
+                print(Color.DARK_GREEN + f'✅ Файлы для {year} года найдены! Начинаю анализ. Пожалуйста, подождите ...' + Color.END)
 
-            problem_channels = {}
 
             # Чтение файла со сравнением прогнозов
             if self.forecast_comparison_file is not None:
@@ -296,19 +308,21 @@ class Federal_Processing:
 
                 ################# Генерация комментариев, исходя из файла со сравнением прогнозов #################
                 fed_com = Federal_Comments(forecast_comparison, df_by_dates_need_comment)
-                data_output_dates, channels_not_exist, channels_not_enough_reasons = fed_com.get_result(
-                                                                    df_limits,  date_new_forecast, kus_file, 
-                                                                    cummulative_diff_flag = False, flag = True
-                                                                    )
+                data_output_dates = fed_com.get_result(
+                                df_limits,  date_new_forecast, kus_file, 
+                                cummulative_diff_flag = False
+                )
                 
                 smi = SMI_info(self.smi_file)
-                smi_by_days, channels_not_found_smi = smi.get_volumes_comments(
-                                                            delta_df = df_by_dates_need_comment, 
-                                                            channels_need_replace = channels_need_replace,
-                                                            year = year, 
-                                                            df_limits = df_limits, 
-                                                            flag_by_days = True,
-                                                            smi_criteria = smi_criteria)
+                # Чтение файла по переброскам и сокращениям
+                smi_df = smi.read_smi_file(channels_need_replace, year)
+                smi_by_days = smi.get_volumes_comments(
+                                    smi_df = smi_df,
+                                    delta_df = df_by_dates_need_comment,
+                                    df_limits = df_limits, 
+                                    flag_by_days = True,
+                                    smi_criteria = smi_criteria
+                )
                 
                 smi_by_days_ = smi_by_days.copy()
 
@@ -338,9 +352,7 @@ class Federal_Processing:
                     by_days_sort = by_days_sorted[['Канал', 'Месяц', 'Дата', 'Изменение GRP', 'Порог', 'Доп столбец', 'Комментарий']]
                     by_days_FINAL = Federal_Comments.change_channels_name(channel_names_init, by_days_sort, 'Канал')
 
-                    problem_channels = {}
-
-                    year_results[year] = [by_days_FINAL, problem_channels]
+                    year_results[year] = by_days_FINAL
 
                     print('НЕ НАЙДЕНО ДАННЫХ ДЛЯ УКАЗАННОГО ПЕРИОДА')
                 
@@ -352,13 +364,8 @@ class Federal_Processing:
                     by_days_sorted = Table(by_days).sort_in_specific_way(month_order, 'Месяц', date_column = 'Дата')
                     by_days_sorted_ = Federal_Postprocessing(df_by_dates_need_comment).clean_comments(by_days_sorted, date_new_forecast)
                     by_days_FINAL = Federal_Comments.change_channels_name(channel_names_init, by_days_sorted_, 'Канал')
-                    problem_channels = {
-                        'Channel not exist': channels_not_exist,
-                        'Not enough reasons': channels_not_enough_reasons,
-                        'SMI not': channels_not_found_smi
-                    }
 
-                    year_results[year] = [by_days_FINAL, problem_channels]
+                    year_results[year] = by_days_FINAL
                 
                 # Если не нашлось релеватных данных из файла со сравнением прогнозов
                 elif len(data_output_dates) == 0:
@@ -390,14 +397,7 @@ class Federal_Processing:
                         by_days_sort = by_days_sorted_[['Канал', 'Месяц', 'Дата', 'Изменение GRP', 'Порог', 'Доп столбец', 'Комментарий']]
                         by_days_FINAL = Federal_Comments.change_channels_name(channel_names_init, by_days_sort, 'Канал')
 
-
-                        problem_channels = {
-                                    'Channel not exist': channels_not_exist,
-                                    'Not enough reasons': channels_not_enough_reasons,
-                                    'SMI not': channels_not_found_smi
-                            }
-
-                        year_results[year] = [by_days_FINAL, problem_channels]
+                        year_results[year] = by_days_FINAL
                 
                 #Если нашлись релеватные данные от СМИ и нашлись объяснения из таблицы со сравнением прогнозов
                 else:
@@ -416,12 +416,7 @@ class Federal_Processing:
                     general_by_days_sorted_ = Federal_Postprocessing(df_by_dates_need_comment).clean_comments(general_by_days_sorted, date_new_forecast)
                     general_by_days_FINAL = Federal_Comments.change_channels_name(channel_names_init, general_by_days_sorted_, 'Канал')
 
-                    problem_channels = {
-                        'Channel not exist': channels_not_exist,
-                        'Not enough reasons': channels_not_enough_reasons,
-                        'SMI not': channels_not_found_smi
-                    }
-                    year_results[year] = [general_by_days_FINAL, problem_channels]
+                    year_results[year] = general_by_days_FINAL
         
 
             # Если не найден релеватный файл со сравнением прогнозов
@@ -431,13 +426,14 @@ class Federal_Processing:
                 print(f'Не найден файл со Сравнением прогнозов для {year}.')
 
                 smi = SMI_info(self.smi_file)
-                smi_by_days, channels_not_found_smi = smi.get_volumes_comments(
-                                                            delta_df = df_by_dates_need_comment, 
-                                                            channels_need_replace = channels_need_replace,
-                                                            year = year, 
-                                                            df_limits = df_limits, 
-                                                            flag_by_days = True,
-                                                            smi_criteria = smi_criteria)
+                smi_by_days = smi.get_volumes_comments(
+                            delta_df = df_by_dates_need_comment, 
+                            channels_need_replace = channels_need_replace,
+                            year = year, 
+                            df_limits = df_limits, 
+                            flag_by_days = True,
+                            smi_criteria = smi_criteria
+                )
                 
                 smi_by_days_ = smi_by_days.copy()
                 if  len(data_output_dates) == 0 and len(smi_by_days) == 0:
@@ -463,16 +459,17 @@ class Federal_Processing:
                     res_with_months = Federal_Postprocessing(res).replace_name_of_months('Месяц', str(year))
                     result_sorted = Table(res_with_months).sort_in_specific_way(month_order, 'Месяц', date_column = 'Дата')
 
-                    year_results[year] = [result_sorted, {}]
+                    year_results[year] = result_sorted
 
             print('\n')
 
         # Фильтруем пустые датафреймы
-        print(Color.center_text('Я КОНЧИЛ! 🐳', Color.BOLD + Color.VIOLET))
+        print(Color.BOLD + Color.NAVY + '=== ✅ 🏁 КОММЕНТАРИИ СГЕНЕРИРОВАНЫ! СПАСИБО ЗА ВАШЕ ОЖИДАНИЕ! ===' + Color.END)
         print('\n')
-        
-        non_empty_dfs = [year_results[year][0] for year in year_results 
-                        if not year_results[year][0].empty]
+    
+
+        non_empty_dfs = [year_results[year] for year in year_results
+                 if not year_results[year].empty]
 
         if non_empty_dfs:
             combined_df = pd.concat(non_empty_dfs, ignore_index = True)
@@ -544,7 +541,12 @@ class Federal_Processing:
 
         for year in years:
 
-            print(Color.BOLD + Color.BLUE + f'Обрабатываем {year} год' + Color.END)
+            print(Color.BOLD + Color.BLUE + f'=== ОБРАБАТЫВАЕМ {year} ГОД ===' + Color.END)
+
+            # НОВЫЙ КУСОК
+            kus_filepath_per_year = kus_filepath + str(year) + '/'
+            # КОНЕЦ НОВОГО КУСКА
+
             # Генерация нужного порядка месяцев нужного формат, основываясь на годе
             month_order = Federal_Processing.generate_month_order(year)
 
@@ -557,32 +559,40 @@ class Federal_Processing:
 
             # Поиск нужных файлов со Сравнением прогнозов и КУС, исходя из года и даты
             self.forecast_comparison_file = Federal_Preprocessing.find_data_file(forecast_comparison_filepath, start_date, year, 'Сравнение прогнозов')
-            kus_file = Federal_Preprocessing.find_data_file(kus_filepath, start_date, year, 'КУС')
+            kus_file = Federal_Preprocessing.find_data_file(kus_filepath_per_year, start_date, year, 'КУС')
 
             if self.forecast_comparison_file is None:
                 print('\n')
-                print(Color.BOLD + f'😢 Файл со сравнением прогнозов для {year} года не найден! Пожалуйста, вставьте его в соответствующую папку!' +
-                      f' Проверьте, чтобы дата, с которой хотим смотреть изменения, совпадала с первоначальной датой в файле со Сравнением прогнозов по {year} году.' + 
-                      Color.END)
+                print(
+                    Color.BOLD + Color.RED + f'❌ Файл со сравнением прогнозов для {year} года не найден! ' + \
+                    'Пожалуйста, вставьте его в соответствующую папку!' + \
+                    ' Проверьте, чтобы дата, с которой хотим смотреть изменения, совпадала с первоначальной датой ' + \
+                    f'в файле со Сравнением прогнозов по {year} году.' + \
+                    Color.END
+                )
 
             elif kus_file is None:
                 print('\n')
-                print(Color.BOLD + f'😢 Файл с прогнозом КУСа для {year} года не найден! Пожалуйста, вставьте его в соответствующую папку!' +
-                      ' Файл нужно добавлять даже, если не было корректировки прогноза!' + Color.END)
+                print(
+                    Color.BOLD + Color.RED + f'❌ Файл с прогнозом КУСа для {year} года не найден! ' + \
+                    'Пожалуйста, вставьте его в соответствующую папку!' + \
+                    ' Файл нужно добавлять даже, если не было корректировки прогноза!' + Color.END
+                )
             
             else:
-                print(Color.GREEN + f'✅ Файлы для {year} года найдены! Начинаю анализ. Пожалуйста, подождите ...' + Color.END)
-
-            problem_channels = {}
+                print(Color.DARK_GREEN + f'✅ Файлы для {year} года найдены! Начинаю анализ. Пожалуйста, подождите ...' + Color.END)
 
             #Генерация комментариев по изменениям Объемов
             smi = SMI_info(self.smi_file)
-            smi_summ, channels_not_found_smi = smi.get_volumes_comments(delta_df = df_summ_need_comment, 
-                                                    channels_need_replace = channels_need_replace,
-                                                    year = year, 
-                                                    df_limits = df_limits, 
-                                                    flag_by_days = False,
-                                                    smi_criteria = smi_criteria)
+            # Чтение файла по переброскам и сокращениям
+            smi_df = smi.read_smi_file(channels_need_replace, year)
+            smi_summ = smi.get_volumes_comments(
+                smi_df = smi_df,
+                delta_df = df_summ_need_comment, 
+                df_limits = df_limits, 
+                flag_by_days = False,
+                smi_criteria = smi_criteria
+            )
 
             # Чтение файла со сравнением прогнозов
             if self.forecast_comparison_file is not None:
@@ -603,10 +613,10 @@ class Federal_Processing:
 
                 #Генерация первичных комментариев с накопленными изменениями, исходя из данных Фед Кубика и таблицы со сравнением прогнозов
                 fed_com = Federal_Comments(forecast_comparison, df_summ_need_comment)
-                data_output_summ, channels_not_exist, channels_not_enough_reasons = fed_com.get_result(
-                                                                                                df_limits, date_new_forecast, kus_file, 
-                                                                                                cummulative_diff_flag = True, flag = True
-                                                                                                )
+                data_output_summ = fed_com.get_result(
+                                        df_limits, date_new_forecast, kus_file, 
+                                        cummulative_diff_flag = True
+                )
                 
                 #Если не нашлось релеватных данных от СМИ (учитываются только данные из таблицы со сравнением прогнозов)
                 if len(smi_summ) == 0:
@@ -624,20 +634,12 @@ class Federal_Processing:
                     else:
                         data_output_summ_sorted['Доп столбец'] = f'Общее изменение с {day_start} {month_name_start} по {day_stop} {month_name_stop}'
                     
-
-                    problem_channels = {
-                            'Channel not exist': channels_not_exist,
-                            'Not enough reasons': channels_not_enough_reasons,
-                            'SMI not': channels_not_found_smi
-                        }
                     if len(data_output_summ_sorted) != 0:
-                        year_results[year] = [data_output_summ_sorted, problem_channels]
-                        #return data_output_summ_sorted, problem_channels
+                        year_results[year] = data_output_summ_sorted
                     else:
                         print('Все изменения объяснены')
 
-                        year_results[year] = [data_output_summ_sorted, problem_channels]
-                        #return data_output_summ_sorted, problem_channels
+                        year_results[year] = data_output_summ_sorted
                 
                 elif len(smi_summ) != 0 and len(data_output_summ) == 0:
                     print('Накопленных изменений из таблицы со сравнением прогноза не найдено! Ориентируюсь только на файл СМИ.')
@@ -676,19 +678,13 @@ class Federal_Processing:
                         result_sorted['Доп столбец'] = f'Общее изменение с {day_start} по {day_stop} {month_name_stop}'
                     else:
                         result_sorted['Доп столбец'] = f'Общее изменение с {day_start} {month_name_start} по {day_stop} {month_name_stop}'
-
-                    problem_channels = {
-                            'Channel not exist': channels_not_exist,
-                            'Not enough reasons': channels_not_enough_reasons,
-                            'SMI not': channels_not_found_smi
-                        }
                     
                     if len(result_sorted) != 0:
-                        year_results[year] = [result_sorted, problem_channels]
+                        year_results[year] = result_sorted
                         
                     else:
                         print('Все изменения объяснены')
-                        year_results[year] = [result_sorted, problem_channels]
+                        year_results[year] = result_sorted
                         
 
 
@@ -714,18 +710,13 @@ class Federal_Processing:
                     else:
                         general_summ_sorted['Доп столбец'] = f'Общее изменение с {day_start} {month_name_start} по {day_stop} {month_name_stop}'
 
-                    problem_channels = {
-                            'Channel not exist': channels_not_exist,
-                            'Not enough reasons': channels_not_enough_reasons,
-                            'SMI not': channels_not_found_smi
-                        }
                     if len(general_summ_sorted) != 0:
-                        year_results[year] = [general_summ_sorted, problem_channels]
-                        #return general_summ_sorted, problem_channels
+                        year_results[year] = general_summ_sorted
+            
                     else:
                         print('Все изменения объяснены')
-                        year_results[year] = [general_summ_sorted, problem_channels]
-                        #eturn general_summ_sorted, problem_channels
+                        year_results[year] = general_summ_sorted
+                        
 
             # Не нашлись релевантные данные из таблицы со сравнением прогнозов
             else:
@@ -763,7 +754,7 @@ class Federal_Processing:
                     else:
                         result_sorted['Доп столбец'] = f'Общее изменение с {day_start} {month_name_start} по {day_stop} {month_name_stop}'
 
-                    year_results[year] = [result_sorted, {}]
+                    year_results[year] = result_sorted
                 
                 # Если нашлись релеватные данные от СМИ
                 else:
@@ -786,28 +777,22 @@ class Federal_Processing:
                         result_sorted['Доп столбец'] = f'Общее изменение с {day_start} по {day_stop} {month_name_stop}'
                     else:
                         result_sorted['Доп столбец'] = f'Общее изменение с {day_start} {month_name_start} по {day_stop} {month_name_stop}'
-
-                    problem_channels = {
-                            'Channel not exist': channels_not_exist,
-                            'Not enough reasons': channels_not_enough_reasons,
-                            'SMI not': channels_not_found_smi
-                        }
                     
                     if len(result_sorted) != 0:
-                        year_results[year] = [result_sorted, problem_channels]
+                        year_results[year] = result_sorted
                         
                     else:
                         print('Все изменения объяснены')
-                        year_results[year] = [result_sorted, problem_channels]
+                        year_results[year] = result_sorted
                         
             print('\n')
 
         # Фильтруем пустые датафреймы
-        print(Color.center_text('Я КОНЧИЛ! 🐳', Color.BOLD + Color.VIOLET))
+        print(Color.BOLD + Color.NAVY + '=== ✅ 🏁 КОММЕНТАРИИ СГЕНЕРИРОВАНЫ! СПАСИБО ЗА ВАШЕ ОЖИДАНИЕ! ===' + Color.END)
         print('\n')
         
-        non_empty_dfs = [year_results[year][0] for year in year_results 
-                        if not year_results[year][0].empty]
+        non_empty_dfs = [year_results[year] for year in year_results
+                 if not year_results[year].empty]
 
         if non_empty_dfs:
             combined_df = pd.concat(non_empty_dfs, ignore_index = True)
@@ -918,7 +903,16 @@ class Federal_Processing:
         
         start_date_modified = date_of_start.strftime('%Y-%m-%d')
         comments_cleaned = Federal_Preprocessing(comments).cut_data_cubik(start_date_modified)
-        comments_cleaned['Изменение GRP'] = comments_cleaned['Изменение GRP'].astype(int)
+        #comments_cleaned['Изменение GRP'] = comments_cleaned['Изменение GRP'].astype(int)
+
+        comments_cleaned['Изменение GRP'] = (
+            pd.to_numeric(comments_cleaned['Изменение GRP'], errors='coerce')
+            .replace([np.inf, -np.inf], np.nan)
+            .fillna(0)
+            .astype(int)
+        )
+
+
         comments_cleaned['Порог'] = comments_cleaned['Порог'].astype(int)
         comments_cleaned.rename(columns = {'условие': 'Доп столбец'}, inplace = True) 
         comments_cleaned = comments_cleaned[['Канал', 'Месяц', 'Дата', 'Изменение GRP', 'Порог', 'Доп столбец', 'Комментарий']]

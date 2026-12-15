@@ -4,13 +4,6 @@ import pymorphy3 as pmrph
 import xlsxwriter
 from OMA_tools.federal.fed_comments.fed_preprocessing import Federal_Preprocessing
 
-class color:
-   BOLD = '\033[1m'
-   BLUE = '\033[94m'
-   RED = '\033[91m'
-   END = '\033[0m'
-
-
 class Federal_Comments:
     """
         Класс для генерации Федеральных комментариев, исходя из Федерального Кубика
@@ -393,7 +386,13 @@ class Federal_Comments:
         return round(delta_GRP)
 
 
-    def get_reasons_according_to_table_cubik(self, reasons_channels_in_grp, month: str, forecast_new, grp_limit = 50, write_warning = True):
+    def get_reasons_according_to_table_cubik(
+            self, 
+            reasons_channels_in_grp: dict, 
+            month: str, 
+            forecast_new, 
+            grp_limit: int = 50
+        ):
         """
             Функция для сопоставления каналов, по которым есть изменения из Федерального кубика (delta_df) и каналов, изменения
             по которым были сгенерированы, исходя их таблицы сравнение прогнозов (forecast_comparison). 
@@ -404,8 +403,6 @@ class Federal_Comments:
                 delta_df: Изменения по дням, исходя из данных Федерального кубика.
                 reasons_channels_in_grp: изменения по статистикам в GRP, которые были сгенерированы с помощью forecast_comparison.
                 month: месяц, по которому смотрим все изменения инвентаря.
-                write_warning: Если True, то выводятся комментарии по каналам, для которых не нашлось достаточно причин. Если False, то сообщения не выводятся.
-                По дефолту True.
                 forecast_old: Дата прошлого обновления
                 forecast_new: Дата нового обновления
             Returns:
@@ -461,9 +458,7 @@ class Federal_Comments:
                 sorted_reasons_channels_in_grp[channel] = dict(sorted_metrics)
     
         channels_not_exist = []
-        channels_not_exist_dict = {}
         channels_not_enough_reasons = []
-        channels_not_enough_reasons_dict = {}
         for i in range(len(delta_df_)):
             #Выделяем канал, изменения по которому хотим объяснить
             channel = delta_df_.iloc[i]['Канал']
@@ -482,20 +477,7 @@ class Federal_Comments:
                     elif np.abs(delta_grp) - np.abs(np.sum(list_of_grp_updated)) <= grp_limit:
                         continue
         
-        if write_warning == True:
-            if set(channels_not_exist):
-                morph = pmrph.MorphAnalyzer()
-                month_ = morph.parse(month)[0].inflect({'loct'}).word.capitalize()
-                print(color.BOLD + color.RED + f'Требуется написать комментарий САМОСТОЯТЕЛЬНО для: {", ".join(set(channels_not_exist))} в {month_}.' + color.END, end = '\n\n')
-            if set(channels_not_enough_reasons):
-                morph = pmrph.MorphAnalyzer()
-                month_ = morph.parse(month)[0].inflect({'loct'}).word.capitalize()
-                print(color.BOLD + color.BLUE + f'Найдено НЕДОСТАТОЧНО причин в {month_} для: {", ".join(set(channels_not_enough_reasons))}.' + color.END, end = '\n\n')
-            return sorted_reasons_channels_in_grp
-        else:
-            channels_not_exist_dict[month] = list(set(channels_not_exist))
-            channels_not_enough_reasons_dict[month] = list(set(channels_not_enough_reasons))
-            return sorted_reasons_channels_in_grp, channels_not_exist_dict, channels_not_enough_reasons_dict
+        return sorted_reasons_channels_in_grp
 
 
     def write_comments(self, dict_of_result_reasons):
@@ -633,13 +615,13 @@ class Federal_Comments:
             return []
 
 
-    def get_result(self, df_limits, date_of_forecast, kus_file: str, cummulative_diff_flag, flag = False):
+    def get_result(self, df_limits, date_of_forecast, kus_file: str, cummulative_diff_flag: bool):
         """
             Функция для получения full-result из Таблицы со сравнением прогнозов.
             Args:
                 df: DataFrame со сравнением прогнозов
                 delta_df: DataFrame с изменениями по дням согласно Федеральному кубику
-                flag: По дефолту False, отвечает за возвращение сетов из каналов, для которых не нашлось достаточно причин
+                
             Return:
                 data_output: DataFrame с шаблонными комментариями
         """
@@ -679,41 +661,20 @@ class Federal_Comments:
             else:
                 reasons_channels[month][channel] = contributions
             
-            #Удаляем пустые элементы из словаря или каналы, по которым нет изменений
-            #reasons_channels = {k:v for k,v in reasons_channels.items() if v}
-        #res = {}
-        #Случай, когда каналы, для которых найдено недостаточно причин, на экран не выводятся. Выводятся в виде отдельной переменной
-        if flag == True:
-            res = {}
-            for month, reasons in reasons_channels.items():
-                sorted_reasons_channels_in_grp, channels_not_exist, channels_not_enough_reasons = self.get_reasons_according_to_table_cubik(reasons, 
-                                                                                            month, 
-                                                                                            date_of_forecast,
-                                                                                            write_warning = False)
-                res[month] = sorted_reasons_channels_in_grp
-            
-            general_comments = self.write_comments(res)
-            data_output = self.generate_result_table(general_comments, df_limits)
-            if len(data_output) != 0:
-                return data_output.reset_index(drop = True), channels_not_exist, channels_not_enough_reasons
-            else:
-                return pd.DataFrame(), channels_not_exist, channels_not_enough_reasons
+        res = {}
+        for month, reasons in reasons_channels.items():
+            sorted_reasons_channels_in_grp = self.get_reasons_according_to_table_cubik(
+                reasons, month, date_of_forecast
+            )
+            res[month] = sorted_reasons_channels_in_grp
         
-        #Случай, когда каналы, для которых найдено недостаточно причин выводятся на экран, но не выводятся в виде отдельной переменной.
+        general_comments = self.write_comments(res)
+        data_output = self.generate_result_table(general_comments, df_limits)
+        if len(data_output) != 0:
+            return data_output.reset_index(drop = True)
         else:
-            res = {}
-            for month, reasons in reasons_channels.items():
-                sorted_reasons_channels_in_grp = self.get_reasons_according_to_table_cubik(reasons, 
-                                                                                            month
-                                                                                            )
-                res[month] = sorted_reasons_channels_in_grp
-            
-            general_comments = self.write_comments(res)
-            data_output = self.generate_result_table(general_comments, df_limits)
-            if len(data_output) != 0:
-                return data_output.reset_index(drop = True)
-            else:
-                return pd.DataFrame()
+            return pd.DataFrame()
+        
 
 
     @staticmethod

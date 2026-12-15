@@ -557,6 +557,7 @@ class Builder:
         date_columns: list | None = None,
         use_filters: bool = True,
         freeze_panes: bool = True,
+        n: int = 1
         ):
         """
             Метод для записи одного DataFrame на лист с форматированием.
@@ -586,6 +587,8 @@ class Builder:
                     Включить автофильтр по шапке.
                 freeze_panes: bool
                     Закрепить шапку и первый столбец.
+                n: int
+                    Количество столбцов, которое будет закреплено. По умолчанию 1.
         """
         if date_columns is None:
             date_columns = ['date', 'Дата']

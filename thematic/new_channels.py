@@ -12,7 +12,6 @@ from mediascope_api.mediavortex import catalogs as cwc
 cats = cwc.MediaVortexCats()
 
 from OMA_tools.regions.data_extraction.task_builder import BaseDataService
-from OMA_tools.regions.data_extraction.data_coworker import EmployeeExportService
 from OMA_tools.io_data.colors import *
 
 import warnings

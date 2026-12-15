@@ -656,17 +656,11 @@ class RegionsRequests:
 
         # ШАГ 7. Формирование итоговой таблицы с выгрузкой по всем периодам
         exported_df = pd.concat(results.values(), ignore_index = True)
-
-        from IPython.display import display
-        display(exported_df.head())
         
         exported_df.rename(
             columns = {'tvCompanyName': 'Канал', 'regionName': 'Регион'},
             inplace = True
         )
-
-        #from IPython.display import display
-        #display(exported_df.head())
 
         # ШАГ 8. Форматирование итоговой таблицы
         value_col = self.statistic
@@ -799,9 +793,6 @@ class RegionsRequests:
 
             if present.size:
                 res_df['tvCompanyName'] = res_df['tvCompanyName'].replace(mapping)
-
-            #from IPython.display import display
-            #display(res_df.head())
 
             # ШАГ 6. Оставляем только прогнозируемые каналы-города
             found_parts = []
@@ -976,9 +967,6 @@ class RegionsRequests:
 
             if present.size:
                 res_df['tvCompanyName'] = res_df['tvCompanyName'].replace(mapping)
-
-            #from IPython.display import display
-            #display(res_df.head())
 
             # ШАГ 6. Оставляем только прогнозируемые каналы-города
             found_parts = []
